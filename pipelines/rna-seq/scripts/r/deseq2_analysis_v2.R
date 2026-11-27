@@ -206,6 +206,15 @@ run_three_groups <- function(prep, tissue) {
   # # Il diagramma di Venn e il barplot dei DEG si creano con three_groups_venn.R e
   # # three_groups_barplot.R, che leggono three_groups_results.csv
 
+  boxplot_chart_drawer(
+    input_file = file.path(out_dir, "three_groups_results.csv"),
+    out_dir = out_dir,
+    names = names(res),
+    padj_cut= padj_cut,
+    tissues = tissues,
+  )
+
+
   # # ---------- Heatmap dei geni LRT, ordinati per pattern ----------
   # hm_genes <- lrt_sig[!lrt_sig$pattern %in% c("Other", "LRT only"), ]
   # if (nrow(hm_genes) > 0) {
