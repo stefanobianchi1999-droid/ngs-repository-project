@@ -47,11 +47,11 @@ group_colors <- setNames(hcl.colors(length(groups), "Dark 3"), groups)
 # padj_cut     <- snakemake@params[["padj_cut"]]
 padj_cut     <- 0.05
 
-classify_pattern <- function(ko, ee_wt, ee_ko) {
+classify_pattern <- function(ko, ee_wt, ee_ko, tab, names) {
   sig <- function(x) !is.na(x$padj) & x$padj < padj_cut
-  s_ko <- sig(ko)
-  s_eewt <- sig(ee_wt)
-  s_eeko <- sig(ee_ko)
+  s_ko <- sig(ko) #knock out - gene silenziato
+  s_eewt <- sig(ee_wt) #wild tipe
+  s_eeko <- sig(ee_ko) #knock out ma enriched
 
   d_ko <- sign(ko$log2FoldChange)
   d_eewt <- sign(ee_wt$log2FoldChange)
@@ -59,7 +59,7 @@ classify_pattern <- function(ko, ee_wt, ee_ko) {
 
   p <- rep("Other", length(s_ko))
   # alterato nel KO, l'EE lo riporta verso il WT
-  p[s_ko & s_eeko & d_eeko == -d_ko & !s_eewt] <- "KO altered, rescued by EE"
+  p[s_ko & s_eeko & !s_eewt & d_eeko == -d_ko ] <- "KO altered, rescued by EE"
   p[s_ko & s_eeko & d_eeko == -d_ko & s_eewt & d_eewt == d_ko] <- "KO altered, partially rescued"
   # alterato nel KO, l'EE non lo corregge
   p[s_ko & !s_eeko & s_eewt & d_eewt == d_ko] <- "KO altered, not rescued"
@@ -81,6 +81,22 @@ pattern_levels <- c("KO altered, rescued by EE", "KO altered, partially rescued"
                     "KO altered, EE intermediate", "KO altered, not rescued",
                     "EE-specific", "KO vs EE only (WT in between)",
                     "EE vs WT only (KO in between)", "LRT only", "Other")
+
+# ============================================
+# Firma generica (qualsiasi numero di gruppi): per ogni coppia num vs den
+#   ">" num piu' alto, "<" num piu' basso, "=" non significativo
+#   es. "Bex3KO > WT_Control | Bex3KO_EE = WT_Control | Bex3KO_EE < Bex3KO"
+# ============================================
+pair_state <- function(r) {
+  s <- !is.na(r$padj) & r$padj < padj_cut
+  ifelse(!s, "=", ifelse(r$log2FoldChange > 0, ">", "<"))
+}
+
+pattern_signature <- function(res, comparisons) {
+  parts <- Map(function(r, cmp) paste0(cmp[1], " ", pair_state(r), " ", cmp[2]),
+               res, comparisons)
+  do.call(paste, c(unname(parts), sep = " | "))
+}
 
 # ============================================
 # Analisi di un tessuto
@@ -139,8 +155,10 @@ run_three_groups <- function(prep, tissue) {
   ee_ko <- results(dds_w, contrast = c("group", "Bex3KO_EE", "Bex3KO"),     alpha = padj_cut)
   
   tab$pattern <- ifelse(!is.na(tab$LRT_padj) & tab$LRT_padj < padj_cut,
-                        classify_pattern(ko, ee_wt, ee_ko), "Not significant (LRT)")
-  
+                        classify_pattern(ko, ee_wt, ee_ko, tab, names(res)), "Not significant (LRT)")
+  tab$signature <- ifelse(!is.na(tab$LRT_padj) & tab$LRT_padj < padj_cut,
+                          pattern_signature(res, comparisons), "Not significant (LRT)")
+
   tab <- tab[order(tab$LRT_padj), ]
 
   file_path_three_groups <- file.path(out_dir, "three_groups_results.csv")
