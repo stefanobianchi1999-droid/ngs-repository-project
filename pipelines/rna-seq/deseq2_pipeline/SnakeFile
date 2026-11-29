@@ -1,4 +1,4 @@
-# Snakefile for the rna-seq pipeline
+# Snakefile for the DESeq2 step of the rna-seq pipeline
 import os
 
 # Make the pipeline runnable from anywhere: paths below are relative to the
@@ -8,40 +8,39 @@ REPO_ROOT = os.path.abspath(os.path.join(workflow.basedir, "..", "..", ".."))
 configfile: os.path.join(workflow.basedir, "config.yml")
 workdir: REPO_ROOT
 
-SAMPLES = config["samples"]
 RUN = config["run_id"]
-GENOME_DIR = config["genome_dir"]
-GENOME_FASTA_GZ = config["genome_fasta_gz"]
-GENOME_GTF_GZ = config["genome_gtf_gz"]
-GENOME_FASTA = GENOME_FASTA_GZ[:-len(".gz")]
-GENOME_GTF = GENOME_GTF_GZ[:-len(".gz")]
+TISSUES = config["tissues"]
+N_SAMPLES = config["nSample"]
 
 # ============================================
-# Final target: the HISAT2 index files (genome_index_prefix.1.ht2 ... .8.ht2)
+# Final target: one results table per tissue
 # ============================================
 rule all:
     input:
-        expand(os.path.join(GENOME_DIR, "genome_index_prefix.{i}.ht2"), i=range(1, 9)),
-        expand("results/rna-seq/{run}/alignment/{sample}_sorted.bam.bai",
-               run=RUN, sample=SAMPLES)
+        expand("results/rna-seq/{run}/deseq2/three_groups_{tissue}/three_groups_results.csv",
+               run=RUN, tissue=TISSUES)
 
-rule deseq2_three_groups:
+# A single job for all tissues: the R script imports every sample once and
+# loops over the tissues itself. {{run}} stays a wildcard, {tissue} is expanded.
+rule deseq2_analysis:
     input:
-        txi = "results/rna-seq/{run}/quant/txi_all.rds",
-        samples = "results/rna-seq/{run}/samples.tsv"
+        # Salmon quantifications, one folder per sample (NP1 ... NP<nSample>)
+        quant = expand("results/rna-seq/{{run}}/salmon/NP{i}/quant.sf",
+                       i=range(1, N_SAMPLES + 1)),
+        gtf = config["genome_gtf_gz"]
     output:
-        csv = "results/rna-seq/{run}/deseq2/three_groups_{tissue}/three_groups_results.csv"
+        csv = expand("results/rna-seq/{{run}}/deseq2/three_groups_{tissue}/three_groups_results.csv",
+                     tissue=TISSUES)
     params:
-        gtf_file = config["genome_gtf_gz"],
-        nSample = config["nSample"],
         groups = config["groups"],
         reference = config["reference"],
-        tissues = config["tissues"],          
-        reps = config["reps"],          
-        padj_cut = config.get("padj_cut", 0.05)
-        sample_dir = "TO BE CHANGED"
-        output_dir = "TO BE CHANGED"
+        tissues = TISSUES,
+        reps = config["reps"],
+        padj_cut = config.get("padj_cut", 0.05),
+        # String params are formatted with the wildcards ({run})
+        sample_dir = "results/rna-seq/{run}/salmon",
+        output_dir = "results/rna-seq/{run}/deseq2"
     conda:
-        "../envs/rna-seq.yml"
+        "../envs/deseq2.yml"
     script:
-        "scripts/r/deseq2_analysis_v2.R"
+        "../scripts/r/deseq2_analysis_v2.R"

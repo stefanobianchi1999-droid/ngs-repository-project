@@ -1,6 +1,6 @@
-genome_dir: "data/reference/homo_sapiens/hisat2"
-genome_fasta_gz: "data/reference/homo_sapiens/Homo_sapiens.GRCh38.dna.primary_assembly.fa.gz"
-genome_gtf_gz: "data/reference/homo_sapiens/Homo_sapiens.GRCh38.111.gtf.gz"
+# Run name: inputs in results/rna-seq/<run_id>/salmon, outputs in results/rna-seq/<run_id>/deseq2
+run_id: "Exercise_GF"
+genome_gtf_gz: "data/reference/mus_musculus/Mus_musculus.GRCm38.102.gtf.gz"
 
 nSample: 18
 # Same order as the NP sample folders (NP1-6, NP7-12, NP13-18): used to label the samples.
@@ -8,6 +8,7 @@ nSample: 18
 groups: ["Bex3KO", "Bex3KO_EE", "WT_Control"]
 # Control group: always the denominator (Bex3KO vs WT_Control, Bex3KO_EE vs WT_Control)
 reference: "WT_Control"
-tissue: ["Hc","Cb"]
-rep: 3
+# Same order as inside each group's NP folders (first reps = Hc, next reps = Cb)
+tissues: ["Hc","Cb"]
+reps: 3
 padj_cut: 0.05

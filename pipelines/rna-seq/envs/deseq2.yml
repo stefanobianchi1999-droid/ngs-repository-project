@@ -6,4 +6,5 @@ channels:
 dependencies:
   - r-base
   - bioconductor-deseq2
+  - bioconductor-tximport
   - r-ggplot2
