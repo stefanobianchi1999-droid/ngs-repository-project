@@ -11,14 +11,16 @@ workdir: REPO_ROOT
 RUN = config["run_id"]
 TISSUES = config["tissues"]
 N_SAMPLES = config["nSample"]
+# Output folder name under results/rna-seq/<run>/ (one place, used by every rule below)
+OUT = "deseq2_test_2"
 
 # ============================================
 # Final target: one results table per tissue
 # ============================================
 rule all:
     input:
-        expand("results/rna-seq/{run}/deseq2/three_groups_{tissue}/three_groups_results.csv",
-               run=RUN, tissue=TISSUES)
+        expand("results/rna-seq/{run}/{out}/three_groups_{tissue}/three_groups_results.csv",
+               run=RUN, out=OUT, tissue=TISSUES)
 
 # A single job for all tissues: the R script imports every sample once and
 # loops over the tissues itself. {{run}} stays a wildcard, {tissue} is expanded.
@@ -29,8 +31,8 @@ rule deseq2_analysis:
                        i=range(1, N_SAMPLES + 1)),
         gtf = config["genome_gtf_gz"]
     output:
-        csv = expand("results/rna-seq/{{run}}/deseq2/three_groups_{tissue}/three_groups_results.csv",
-                     tissue=TISSUES)
+        csv = expand("results/rna-seq/{{run}}/{out}/three_groups_{tissue}/three_groups_results.csv",
+                     out=OUT, tissue=TISSUES)
     params:
         groups = config["groups"],
         reference = config["reference"],
@@ -39,7 +41,7 @@ rule deseq2_analysis:
         padj_cut = config.get("padj_cut", 0.05),
         # String params are formatted with the wildcards ({run})
         sample_dir = "results/rna-seq/{run}/salmon",
-        output_dir = "results/rna-seq/{run}/deseq2"
+        output_dir = "results/rna-seq/{run}/" + OUT
     conda:
         "../envs/deseq2.yml"
     script:
