@@ -1,21 +1,6 @@
 library(DESeq2)
 library(ggplot2)
 
-PCA_chart_drawer <- function(vsd, groups, tissue, group_colors, output_file) {  
-  pca <- plotPCA(vsd, intgroup = "group", returnData = TRUE)
-  pct <- round(100 * attr(pca, "percentVar"))
-  pca$label <- gsub("_", " ", pca$name)
-  p_pca <- ggplot(pca, aes(PC1, PC2, color = group, label = label)) +
-    geom_point(size = 4) +
-    geom_text(size = 3, vjust = -1.2, show.legend = FALSE) +
-    scale_color_manual(values = group_colors, breaks = groups, labels = gsub("_", " ", groups)) +
-    xlab(paste0("PC1: ", pct[1], "% variance")) +
-    ylab(paste0("PC2: ", pct[2], "% variance")) +
-    labs(title = paste0("PCA: ", paste(groups, collapse = " vs "), " (", tissue, ")"), color = "Group") +
-    theme_bw()
-  ggsave(output_file, p_pca, width = 7.5, height = 5)
-}
-
 deg_barplot_drawer <- function(tab, contrast_names, padj_cut, tissue, out_dir) {
 
   contrasts <- data.frame(
@@ -51,20 +36,24 @@ deg_barplot_drawer <- function(tab, contrast_names, padj_cut, tissue, out_dir) {
     theme_bw() +
     theme(axis.text.x = element_text(angle = 20, hjust = 1))
 
-  ggsave(file.path(out_dir, "deg_barplot.png"), p, width = 7, height = 5.5)
+  ggsave(file.path(out_dir,paste0("charts_",tissue), "deg_barplot.png"), p, width = 7, height = 5.5)
   write.csv(counts[, c("contrast", "direction", "n")],
-            file.path(out_dir, "deg_counts.csv"), row.names = FALSE)
+            file.path(out_dir,paste0("charts_",tissue), "deg_counts.csv"), row.names = FALSE)
 }
 
 
-deseq2_charts_drawer <- function(out_dir, groups, tissue, vsd, group_colors, tab, constrast_names, padj_cut){
+deseq2_charts_drawer <- function(input_file, out_dir, groups, tissue, padj_cut){
+
+  group_colors <- setNames(hcl.colors(length(groups), "Dark 3"), groups)
+  tab <- read.csv(input_file, check.names = FALSE)
+  contrast_names <- sub("^log2FC_", "", grep("^log2FC_", names(tab), value = TRUE))
   
 
   # # Il diagramma di Venn e il barplot dei DEG si creano con three_groups_venn.R e
   # # three_groups_barplot.R, che leggono three_groups_results.csv
 
   # ---------- Barplot dei DEG ----------
-  deg_barplot_drawer(tab = tab, contrast_names = constrast_names, padj_cut = padj_cut,
+  deg_barplot_drawer(tab = tab, contrast_names = contrast_names, padj_cut = padj_cut,
                      tissue = tissue, out_dir = out_dir)
 
   # # ---------- Heatmap dei geni LRT, ordinati per pattern ----------
@@ -157,3 +146,13 @@ deseq2_charts_drawer <- function(out_dir, groups, tissue, vsd, group_colors, tab
 
   # cat("Results and plots in:", out_dir, "\n")
 }
+
+dir.create(snakemake@params[["output_dir"]], showWarnings = FALSE, recursive = TRUE)
+
+deseq2_charts_drawer(input_file = snakemake@input[["input_file"]],
+                     out_dir    = snakemake@params[["output_dir"]],
+                     groups     = snakemake@params[["groups"]],
+                     tissue     = snakemake@wildcards[["tissue"]],
+                     padj_cut   = snakemake@params[["padj_cut"]])
+
+
