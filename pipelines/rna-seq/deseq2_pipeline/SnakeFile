@@ -20,7 +20,9 @@ OUT = "deseq2_test_2"
 rule all:
     input:
         expand("results/rna-seq/{run}/{out}/three_groups_{tissue}/three_groups_results.csv",
-               run=RUN, out=OUT, tissue=TISSUES)
+               run=RUN, out=OUT, tissue=TISSUES),
+        expand("results/rna-seq/{run}/deseq2/charts_{tissue}/deg_counts.csv",
+                run=RUN,tissue=TISSUES)
 
 # A single job for all tissues: the R script imports every sample once and
 # loops over the tissues itself. {{run}} stays a wildcard, {tissue} is expanded.
@@ -46,3 +48,18 @@ rule deseq2_analysis:
         "../envs/deseq2.yml"
     script:
         "../scripts/r/deseq2_analysis_v2.R"
+
+rule deseq2_charts:
+    input:
+        input_file = "results/rna-seq/{run}/deseq2/three_groups_{tissue}/three_groups_results.csv",
+    output:
+        chart = "results/rna-seq/{run}/deseq2/charts_{tissue}/deg_counts.csv"
+    params:
+        groups = config["groups"],
+        tissues = TISSUES,
+        padj_cut = config.get("padj_cut", 0.05),
+        output_dir = "results/rna-seq/{run}/deseq2"
+    conda:
+        "../envs/deseq2.yml"
+    script:
+        "../scripts/r/deseq2_charts.R"
