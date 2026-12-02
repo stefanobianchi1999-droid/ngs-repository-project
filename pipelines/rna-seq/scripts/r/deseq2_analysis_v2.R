@@ -1,5 +1,6 @@
 source("pipelines/rna-seq/scripts/r/prep_salmon.R")
 source("pipelines/rna-seq/scripts/r/classify_three_patterns.R")
+library(ggrepel)   # etichette che non si sovrappongono
 
 tissues <- snakemake@params[["tissues"]]
 padj_cut     <- snakemake@params[["padj_cut"]]
@@ -44,19 +45,105 @@ pattern_signature <- function(res, comparisons) {
   do.call(paste, c(unname(parts), sep = " | "))
 }
 
-PCA_chart_drawer <- function(vsd, groups, tissue, group_colors, output_file) {  
+# ============================================
+# PCA con ellissi attorno a ogni gruppo
+# Le ellissi RACCHIUDONO i campioni di ogni gruppo (come nei report del laboratorio):
+# con 3 animali per gruppo un'ellisse di confidenza al 95% non si puo' calcolare.
+# VST (blind) e 500 geni piu' variabili (default di plotPCA).
+# ============================================
+
+# Ellisse che racchiude i punti di un gruppo: centro = media, assi dalla covarianza,
+# scalata perche' il punto piu' lontano stia sul bordo, piu' un margine del 25%
+enclosing_ellipse <- function(x, y, pad = 1.25, n = 100) {
+  pts <- cbind(x, y)
+  ctr <- colMeans(pts)
+  S <- cov(pts)
+  S <- S + diag(1e-6 * max(diag(S), 1), 2)   # evita matrici singolari (punti allineati)
+  d <- sqrt(max(mahalanobis(pts, ctr, S)))
+  e <- eigen(S)
+  t <- seq(0, 2 * pi, length.out = n)
+  circle <- rbind(cos(t), sin(t))
+  shape <- e$vectors %*% diag(sqrt(pmax(e$values, 0))) %*% circle * d * pad
+  data.frame(x = ctr[1] + shape[1, ], y = ctr[2] + shape[2, ])
+}
+
+# Un'ellisse per ogni livello di `by` (servono almeno 3 campioni per la covarianza)
+ellipses_for <- function(pca, by) {
+  do.call(rbind, lapply(split(pca, pca[[by]], drop = TRUE), function(d) {
+    if (nrow(d) < 3) return(NULL)
+    el <- enclosing_ellipse(d$PC1, d$PC2)
+    el[[by]] <- d[[by]][1]
+    el
+  }))
+}
+
+pca_axes <- function(pct) {
+  list(xlab(paste0("PC1: ", pct[1], "% variance")),
+       ylab(paste0("PC2: ", pct[2], "% variance")))
+}
+
+# PCA di un tessuto: un colore e un'ellisse per gruppo, etichette dei campioni
+PCA_chart_drawer <- function(vsd, groups, group_colors, tissue, output_file) {
   pca <- plotPCA(vsd, intgroup = "group", returnData = TRUE)
   pct <- round(100 * attr(pca, "percentVar"))
+  pca$group <- factor(colData(vsd)[pca$name, "group"], levels = groups)
   pca$label <- gsub("_", " ", pca$name)
-  p_pca <- ggplot(pca, aes(PC1, PC2, color = group, label = label)) +
+  el <- ellipses_for(pca, "group")
+
+  p <- ggplot(pca, aes(PC1, PC2, color = group))
+  if (!is.null(el)) {
+    p <- p + geom_polygon(data = el, aes(x, y, fill = group), alpha = 0.12, linewidth = 0.7)
+  }
+  p <- p +
     geom_point(size = 4) +
-    geom_text(size = 3, vjust = -1.2, show.legend = FALSE) +
+    geom_text_repel(aes(label = label), size = 3.4, box.padding = 0.6, min.segment.length = 0,
+                    seed = 1, show.legend = FALSE) +
     scale_color_manual(values = group_colors, breaks = groups, labels = gsub("_", " ", groups)) +
-    xlab(paste0("PC1: ", pct[1], "% variance")) +
-    ylab(paste0("PC2: ", pct[2], "% variance")) +
-    labs(title = paste0("PCA: ", paste(groups, collapse = " vs "), " (", tissue, ")"), color = "Group") +
-    theme_bw()
-  ggsave(output_file, p_pca, width = 7.5, height = 5)
+    scale_fill_manual(values = group_colors, breaks = groups, labels = gsub("_", " ", groups)) +
+    pca_axes(pct) +
+    labs(title = paste0("PCA: ", tissue),
+         subtitle = "VST, 500 most variable genes; ellipses enclose the samples of each group",
+         color = "Group", fill = "Group") +
+    theme_bw() + theme(plot.title.position = "plot")
+  ggsave(output_file, p, width = 8, height = 6)
+  cat(tissue, ": PC1", pct[1], "% - PC2", pct[2], "%\n")
+}
+
+# PCA di tutti i campioni: colore = gruppo, forma = tessuto, un'ellisse per gruppo x tessuto
+PCA_all_samples_drawer <- function(prep, groups, group_colors, output_file) {
+  cd <- prep$samples
+  cd$group <- factor(cd$group, levels = groups)
+  # Stesso filtro di dds_salmon_creation(); design ~ 1: serve solo la trasformazione
+  dds <- DESeqDataSetFromTximport(prep$txi_all, colData = cd, design = ~ 1)
+  dds <- dds[rowSums(counts(dds) >= 10) >= 3, ]
+  dds <- dds[!prep$chrom_of(rownames(dds)) %in% "Y", ]
+  vsd <- vst(dds, blind = TRUE)
+
+  pca <- plotPCA(vsd, intgroup = c("group", "tissue"), returnData = TRUE)
+  pct <- round(100 * attr(pca, "percentVar"))
+  # plotPCA sovrascrive la colonna "group" con gruppo:tessuto -> la ricostruisco
+  pca$Group  <- factor(cd[pca$name, "group"], levels = groups)
+  pca$Tissue <- factor(cd[pca$name, "tissue"], levels = unique(cd$tissue))
+  pca$cond   <- paste(pca$Group, pca$Tissue, sep = "|")
+  el <- ellipses_for(pca, "cond")
+
+  p <- ggplot(pca, aes(PC1, PC2, color = Group))
+  if (!is.null(el)) {
+    el$Group <- factor(sub("[|].*$", "", el$cond), levels = groups)
+    p <- p + geom_polygon(data = el, aes(x, y, group = cond, fill = Group),
+                          alpha = 0.10, linewidth = 0.6)
+  }
+  p <- p +
+    geom_point(aes(shape = Tissue), size = 4) +
+    scale_color_manual(values = group_colors, breaks = groups, labels = gsub("_", " ", groups)) +
+    scale_fill_manual(values = group_colors, breaks = groups, labels = gsub("_", " ", groups)) +
+    pca_axes(pct) +
+    labs(title = "PCA: all samples",
+         subtitle = "VST, 500 most variable genes; ellipses enclose each group within each tissue",
+         color = "Group", fill = "Group", shape = "Tissue") +
+    theme_bw() + theme(plot.title.position = "plot")
+  ggsave(output_file, p, width = 8, height = 6)
+  cat("All samples: PC1", pct[1], "% - PC2", pct[2], "%\n")
 }
 
 run_deseq2_analysis <- function(prep, tissue) {
@@ -74,9 +161,8 @@ run_deseq2_analysis <- function(prep, tissue) {
 
   # ---------- PCA ----------
   vsd <- vst(dds, blind = TRUE)
-  output_file <- file.path(out_dir, "pca.png")
-  PCA_chart_drawer(vsd = vsd, groups = groups, tissue = tissue,
-                   group_colors = group_colors, output_file = output_file)
+  PCA_chart_drawer(vsd = vsd, groups = groups, group_colors = group_colors,
+                   tissue = tissue, output_file = file.path(out_dir, "pca.png"))
 
   # Tutte le coppie di gruppi: c(numeratore, denominatore), il denominatore e' il gruppo che viene prima
   # in groups (= group_levels: reference, poi gli altri nell'ordine delle cartelle NP)
@@ -155,3 +241,7 @@ run_deseq2_analysis <- function(prep, tissue) {
 }
 
 for (tissue in tissues) run_deseq2_analysis(prep, tissue)
+
+# ---------- PCA di tutti i campioni (tutti i tessuti insieme) ----------
+PCA_all_samples_drawer(prep = prep, groups = groups, group_colors = group_colors,
+                       output_file = file.path(output_dir, "pca_all_samples.png"))

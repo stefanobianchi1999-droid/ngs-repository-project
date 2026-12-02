@@ -8,3 +8,4 @@ dependencies:
   - bioconductor-deseq2
   - bioconductor-tximport
   - r-ggplot2
+  - r-ggrepel
