@@ -22,6 +22,8 @@ rule all:
         expand("results/rna-seq/{run}/{out}/three_groups_{tissue}/three_groups_results.csv",
                run=RUN, out=OUT, tissue=TISSUES),
         expand("results/rna-seq/{run}/{out}/charts_{tissue}/deg_counts.csv",
+               run=RUN, out=OUT, tissue=TISSUES),
+        expand("results/rna-seq/{run}/{out}/tables_{tissue}/DEG_tables.xlsx",
                run=RUN, out=OUT, tissue=TISSUES)
 
 # A single job for all tissues: the R script imports every sample once and
@@ -70,3 +72,20 @@ rule deseq2_charts:
         "../envs/deseq2.yml"
     script:
         "../scripts/r/deseq2_charts.R"
+
+rule deseq2_pathways:
+    input:
+        input_file = "results/rna-seq/{run}/" + OUT + "/three_groups_{tissue}/three_groups_results.csv",
+    output:
+        # Una cartella di lavoro Excel per tessuto (il percorso contiene {tissue}:
+        # i job dei tessuti non si sovrascrivono a vicenda)
+        xlsx = "results/rna-seq/{run}/" + OUT + "/tables_{tissue}/DEG_tables.xlsx"
+    params:
+        groups = config["groups"],
+        tissues = TISSUES,
+        padj_cut = config.get("padj_cut", 0.05),
+        output_dir = "results/rna-seq/{run}/" + OUT
+    conda:
+        "../envs/deseq2.yml"
+    script:
+        "../scripts/r/deseq2_pathways.R"
