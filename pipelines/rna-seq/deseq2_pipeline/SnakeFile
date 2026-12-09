@@ -73,7 +73,7 @@ rule deseq2_charts:
     script:
         "../scripts/r/deseq2_charts.R"
 
-rule deseq2_pathways:
+rule deseq2_deg_summary:
     input:
         input_file = "results/rna-seq/{run}/" + OUT + "/three_groups_{tissue}/three_groups_results.csv",
     output:
@@ -88,4 +88,4 @@ rule deseq2_pathways:
     conda:
         "../envs/deseq2.yml"
     script:
-        "../scripts/r/deseq2_pathways.R"
+        "../scripts/r/deseq2_deg_sumary.R"
