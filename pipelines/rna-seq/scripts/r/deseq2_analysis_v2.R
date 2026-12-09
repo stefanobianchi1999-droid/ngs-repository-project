@@ -1,5 +1,6 @@
 source("pipelines/rna-seq/scripts/r/prep_salmon.R")
 source("pipelines/rna-seq/scripts/r/classify_three_patterns.R")
+source("pipelines/rna-seq/scripts/r/signature_helpers.R")
 library(ggrepel)   # etichette che non si sovrappongono
 
 tissues <- snakemake@params[["tissues"]]
@@ -28,22 +29,6 @@ groups <- prep$group_levels
 group_colors <- setNames(hcl.colors(length(groups), "Dark 3"), groups)
 
 #rm(prep)
-
-# ============================================
-# Firma generica (qualsiasi numero di gruppi): per ogni coppia num vs den
-#   ">" num piu' alto, "<" num piu' basso, "=" non significativo
-#   es. "Bex3KO > WT_Control | Bex3KO_EE = WT_Control | Bex3KO_EE < Bex3KO"
-# ============================================
-pair_state <- function(r) {
-  s <- !is.na(r$padj) & r$padj < padj_cut
-  ifelse(!s, "=", ifelse(r$log2FoldChange > 0, ">", "<"))
-}
-
-pattern_signature <- function(res, comparisons) {
-  parts <- Map(function(r, cmp) paste0(cmp[1], " ", pair_state(r), " ", cmp[2]),
-               res, comparisons)
-  do.call(paste, c(unname(parts), sep = " | "))
-}
 
 # ============================================
 # PCA con ellissi attorno a ogni gruppo
@@ -199,7 +184,7 @@ run_deseq2_analysis <- function(prep, tissue) {
                         #classify_pattern(ko, ee_wt, ee_ko, tab, names(res)), "Not significant (LRT)")
   
   tab$signature <- ifelse(!is.na(tab$LRT_padj) & tab$LRT_padj < padj_cut,
-                          pattern_signature(res, comparisons), "Not significant (LRT)")
+                          build_signature(res, comparisons, padj_cut), "Not significant (LRT)")
 
   tab <- tab[order(tab$LRT_padj), ]
 

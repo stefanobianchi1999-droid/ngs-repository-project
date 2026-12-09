@@ -11,8 +11,9 @@ workdir: REPO_ROOT
 RUN = config["run_id"]
 TISSUES = config["tissues"]
 N_SAMPLES = config["nSample"]
-# Output folder name under results/rna-seq/<run>/ (one place, used by every rule below)
-OUT = "deseq2_test_2"
+# Output folder name under results/rna-seq/<run>/ (one place, used by every rule below).
+# Override from the command line to keep runs side by side, e.g. --config out_dir=deseq2_step1
+OUT = config.get("out_dir", "deseq2_test_2")
 
 # ============================================
 # Final target: one results table per tissue

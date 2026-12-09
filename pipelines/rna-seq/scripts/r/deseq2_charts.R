@@ -1,3 +1,4 @@
+source("pipelines/rna-seq/scripts/r/signature_helpers.R")
 library(ggplot2)
 library(ggrepel)   # etichette che non si sovrappongono
 
@@ -30,9 +31,6 @@ top_signatures <- function(lrt_sig, max_signatures, min_genes) {
   n <- n[n >= min_genes]
   head(names(n), max_signatures)
 }
-
-# "Bex3KO > WT_Control | Bex3KO_EE = WT_Control" -> una riga per confronto
-pretty_signature <- function(s) gsub(" \\| ", "\n", gsub("_", " ", s))
 
 # Z-score per gene su log2(conte normalizzate + 1), solo geni con varianza > 0
 gene_zscores <- function(norm, gene_ids, samples) {
