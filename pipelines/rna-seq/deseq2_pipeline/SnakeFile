@@ -88,4 +88,4 @@ rule deseq2_deg_summary:
     conda:
         "../envs/deseq2.yml"
     script:
-        "../scripts/r/deseq2_deg_sumary.R"
+        "../scripts/r/deseq2_deg_summary.R"
