@@ -1,11 +1,14 @@
 source("pipelines/rna-seq/scripts/r/prep_salmon.R")
-source("pipelines/rna-seq/scripts/r/classify_three_patterns.R")
 source("pipelines/rna-seq/scripts/r/signature_helpers.R")
 library(ggrepel)   # etichette che non si sovrappongono
 
 tissues <- snakemake@params[["tissues"]]
 padj_cut     <- snakemake@params[["padj_cut"]]
 output_dir  <- snakemake@params[["output_dir"]]
+# Config `patterns` section, passed as JSON by the SnakeFile; empty -> auto mode
+# (see signature_helpers.R). simplifyVector = FALSE keeps lists as lists.
+patterns_cfg <- jsonlite::fromJSON(snakemake@params[["patterns"]], simplifyVector = FALSE)
+if (is.null(patterns_cfg) || length(patterns_cfg) == 0) patterns_cfg <- list()
 
 prep <- prep_salmon(
   groups     = snakemake@params[["groups"]],
@@ -179,17 +182,20 @@ run_deseq2_analysis <- function(prep, tissue) {
     LRT_padj  = lrt$padj
   )
   tab <- cbind(tab, block_df)
-  
-  #tab$pattern <- ifelse(!is.na(tab$LRT_padj) & tab$LRT_padj < padj_cut,
-                        #classify_pattern(ko, ee_wt, ee_ko, tab, names(res)), "Not significant (LRT)")
-  
+
   tab$signature <- ifelse(!is.na(tab$LRT_padj) & tab$LRT_padj < padj_cut,
                           build_signature(res, comparisons, padj_cut), "Not significant (LRT)")
+
+  # Patterns: from the config sets (manual) or the most frequent signatures (auto)
+  pat <- assign_patterns(tab, padj_cut, patterns_cfg)
+  tab$pattern <- pat$column
+  pattern_sets <- pat$table
 
   tab <- tab[order(tab$LRT_padj), ]
 
   file_path_three_groups <- file.path(out_dir, "three_groups_results.csv")
   write.csv(tab, file_path_three_groups, row.names = FALSE)
+  write.csv(pattern_sets, file.path(out_dir, "pattern_sets.csv"), row.names = FALSE)
 
   file_path_normalized <- file.path(out_dir, "normalized_counts.csv")
   norm_counts <- as.data.frame(counts(dds, normalized = TRUE))
@@ -197,29 +203,41 @@ run_deseq2_analysis <- function(prep, tissue) {
   write.csv(norm_counts, file_path_normalized)
 
   lrt_sig <- tab[!is.na(tab$LRT_padj) & tab$LRT_padj < padj_cut, ]
-  pattern_counts <- table(factor(lrt_sig$pattern, levels = pattern_levels))
+  membership <- pat$membership[pat$lrt_ok, , drop = FALSE]
+  n_multi <- sum(rowSums(membership) > 1)
+  n_other <- sum(rowSums(membership) == 0)
+  # Every signature actually observed: useful to write the config sets
+  signature_counts <- sort(table(lrt_sig$signature), decreasing = TRUE)
 
   output_texts <- Map(function(result, nm) {
     paste(nm, sum(result$padj < padj_cut, na.rm = TRUE))
   }, res, names(res))
-  
+
   file_path_summary <- file.path(out_dir, "summary.txt")
 
   capture.output(
     cat("Genes changing among the", length(groups), "groups (LRT padj <", padj_cut, "):", nrow(lrt_sig), "\n\n"),
-    print(pattern_counts),
+    cat("Patterns (", pat$mode, " mode; analysed if n_genes >= ", pat$min_genes, "):\n", sep = ""),
+    print(pattern_sets[, c("id", "label", "n_genes", "selected")], row.names = FALSE),
+    cat("\nGenes in more than one pattern:", n_multi,
+        "(so the pattern counts can add up to more than the total)\n"),
+    cat("Genes in no pattern (Other):", n_other, "\n"),
     cat("\nPairwise contrasts (padj <", padj_cut, "):\n"),
     cat(unlist(output_texts), sep = "\n"),
+    cat("\nObserved signatures (LRT-significant genes):\n"),
+    if (length(signature_counts) > 0)
+      cat(paste0(sprintf("%6d", as.vector(signature_counts)), "  ", signature_id(names(signature_counts)),
+                 "  ", names(signature_counts)), sep = "\n"),
     file = file_path_summary
   )
 
   file_path_gene_background <- file.path(out_dir, "genes_background.txt")
-  # Una lista di geni per pattern (ID Ensembl e simboli)
-  for (p in setdiff(pattern_levels, "Other")) {
-    sub <- lrt_sig[lrt_sig$pattern == p, ]
-    fname <- gsub("[ ,]+", "_", tolower(p))
-    writeLines(sub$gene_id,file.path(out_dir, paste0("genes_", fname, ".txt")))
-    writeLines(unique(sub$gene_name), file.path(out_dir, paste0("genes_", fname, "_symbols.txt")))
+  # One gene list per analysed pattern (Ensembl ids and symbols)
+  for (i in which(pattern_sets$selected)) {
+    ids <- genes_in_pattern(lrt_sig, pattern_sets$label[i])
+    syms <- lrt_sig$gene_name[match(ids, lrt_sig$gene_id)]
+    writeLines(ids, file.path(out_dir, paste0("genes_", pattern_sets$id[i], ".txt")))
+    writeLines(unique(syms), file.path(out_dir, paste0("genes_", pattern_sets$id[i], "_symbols.txt")))
   }
   writeLines(tab$gene_id[!is.na(tab$LRT_padj)], file_path_gene_background)
 

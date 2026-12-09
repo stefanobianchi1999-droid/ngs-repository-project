@@ -3,7 +3,7 @@
 ## Stato degli step
 - [x] Step 0: branch `pipeline/deseq2_patterns` e piano
 - [x] Step 1: helper comune `signature_helpers.R` (nessun cambio di comportamento)
-- [ ] Step 2: pattern da config in v2 (`pattern`, `pattern_sets.csv`, summary, genes files)
+- [x] Step 2: pattern da config in v2 (`pattern`, `pattern_sets.csv`, summary, genes files)
 - [ ] Step 3: grafici sui pattern
 - [ ] Step 4: pulizia
 - [ ] Dopo: GO su `pipeline/deseq2_pathways`

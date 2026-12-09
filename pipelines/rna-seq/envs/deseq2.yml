@@ -9,3 +9,4 @@ dependencies:
   - bioconductor-tximport
   - r-ggplot2
   - r-ggrepel
+  - r-jsonlite   # nested config sections (patterns) arrive as JSON strings

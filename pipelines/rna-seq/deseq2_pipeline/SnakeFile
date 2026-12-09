@@ -1,5 +1,6 @@
 # Snakefile for the DESeq2 step of the rna-seq pipeline
 import os
+import json
 
 # Make the pipeline runnable from anywhere: paths below are relative to the
 # repo root, so pin config + working directory to it regardless of where
@@ -37,13 +38,19 @@ rule deseq2_analysis:
         csv = expand("results/rna-seq/{{run}}/{out}/three_groups_{tissue}/three_groups_results.csv",
                      out=OUT, tissue=TISSUES),
         norm = expand("results/rna-seq/{{run}}/{out}/three_groups_{tissue}/normalized_counts.csv",
-                      out=OUT, tissue=TISSUES)
+                      out=OUT, tissue=TISSUES),
+        # Patterns analysed in each tissue (from config `patterns`, or automatic)
+        pattern_sets = expand("results/rna-seq/{{run}}/{out}/three_groups_{tissue}/pattern_sets.csv",
+                              out=OUT, tissue=TISSUES)
     params:
         groups = config["groups"],
         reference = config["reference"],
         tissues = TISSUES,
         reps = config["reps"],
         padj_cut = config.get("padj_cut", 0.05),
+        # As JSON: Snakemake turns Python lists into R vectors with c(), which
+        # would flatten the list of sets / match entries
+        patterns = json.dumps(config.get("patterns", {})),
         # String params are formatted with the wildcards ({run})
         sample_dir = "results/rna-seq/{run}/salmon",
         output_dir = "results/rna-seq/{run}/" + OUT

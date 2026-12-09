@@ -12,3 +12,26 @@ reference: "WT_Control"
 tissues: ["Hc","Cb"]
 reps: 3
 padj_cut: 0.05
+
+# Expression patterns across the groups (deseq2_analysis_v2.R -> column `pattern`,
+# file three_groups_<tissue>/pattern_sets.csv). A pattern is a named set of
+# signatures: one state per comparison, ">" (numerator higher), "<" (lower),
+# "=" (not significant). Comparison names are the CSV columns log2FC_<comparison>.
+patterns:
+  min_genes: 5      # a pattern is analysed only with at least this many genes
+  max_n: 8          # auto mode only: how many signatures to keep
+  # Empty -> auto mode: the max_n most frequent signatures become the patterns.
+  # Otherwise only these patterns are used. Each `match` entry is one combination;
+  # entries are joined with OR; comparisons left out match any state.
+  # A gene can belong to more than one pattern. Quote the states in YAML.
+  sets: []
+  # Example (old fixed patterns):
+  # sets:
+  #   - label: "KO altered, rescued by EE"
+  #     match:
+  #       - {Bex3KO_vs_WT_Control: ">", Bex3KO_EE_vs_WT_Control: "=", Bex3KO_EE_vs_Bex3KO: "<"}
+  #       - {Bex3KO_vs_WT_Control: "<", Bex3KO_EE_vs_WT_Control: "=", Bex3KO_EE_vs_Bex3KO: ">"}
+  #   - label: "KO altered, EE intermediate"
+  #     match:
+  #       - {Bex3KO_vs_WT_Control: ">", Bex3KO_EE_vs_WT_Control: "=", Bex3KO_EE_vs_Bex3KO: "="}
+  #       - {Bex3KO_vs_WT_Control: "<", Bex3KO_EE_vs_WT_Control: "=", Bex3KO_EE_vs_Bex3KO: "="}
