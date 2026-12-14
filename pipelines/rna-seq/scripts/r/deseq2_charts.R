@@ -24,12 +24,15 @@ sample_groups <- function(sample_names, groups, tissue) {
   }, character(1))
 }
 
-# Firme con almeno un confronto significativo, le piu' numerose per prime
-top_signatures <- function(lrt_sig, max_signatures, min_genes) {
-  sig <- lrt_sig$signature[grepl("[<>]", lrt_sig$signature)]
-  n <- sort(table(sig), decreasing = TRUE)
-  n <- n[n >= min_genes]
-  head(names(n), max_signatures)
+# Genes of the analysed patterns in long format: one row per (gene, pattern),
+# so a gene in several patterns appears once in each of them.
+# Rows keep the order of lrt_sig (by LRT_padj); column `pattern` holds one label.
+pattern_genes_long <- function(lrt_sig, pattern_levels) {
+  do.call(rbind, lapply(pattern_levels, function(l) {
+    g <- lrt_sig[lrt_sig$gene_id %in% genes_in_pattern(lrt_sig, l), , drop = FALSE]
+    g$pattern <- rep(l, nrow(g))
+    g
+  }))
 }
 
 # Z-score per gene su log2(conte normalizzate + 1), solo geni con varianza > 0
@@ -190,35 +193,36 @@ volcano_grid_drawer <- function(tab, contrast_names, padj_cut, tissue, chart_dir
 
 
 # ============================================
-# Heatmap dei geni LRT, raggruppati per firma
+# Heatmap of the LRT genes, grouped by pattern
 # ============================================
-signature_heatmap_drawer <- function(z, sig_genes, sig_levels, sample_group, groups,
-                                     order_lfc, tissue, chart_dir) {
-  sig_genes <- sig_genes[sig_genes$gene_id %in% rownames(z), ]
-  if (nrow(sig_genes) == 0) return(invisible(NULL))
+pattern_heatmap_drawer <- function(z, pat_genes, pattern_levels, sample_group, groups,
+                                   order_lfc, tissue, chart_dir) {
+  pat_genes <- pat_genes[pat_genes$gene_id %in% rownames(z), ]
+  if (nrow(pat_genes) == 0) return(invisible(NULL))
 
   ord_samples <- names(sample_group)[order(factor(sample_group, levels = groups))]
-  # Dentro ogni firma: dal log2FC piu' alto al piu' basso del primo contrasto
-  ord_genes <- sig_genes$gene_id[order(factor(sig_genes$signature, levels = sig_levels),
-                                       -sig_genes[[order_lfc]])]
+  # Within each pattern: from the highest to the lowest log2FC of the first contrast
+  pat_genes <- pat_genes[order(factor(pat_genes$pattern, levels = pattern_levels),
+                               -pat_genes[[order_lfc]]), ]
+  # Row key = pattern + gene: a gene in two patterns gets one row in each
+  row_key <- paste(pat_genes$pattern, pat_genes$gene_id, sep = "::")
 
   hm <- data.frame(
-    gene      = rep(ord_genes, times = length(ord_samples)),
-    sample    = rep(ord_samples, each = length(ord_genes)),
-    z         = as.vector(z[ord_genes, ord_samples]),
-    signature = rep(sig_genes$signature[match(ord_genes, sig_genes$gene_id)],
-                    times = length(ord_samples))
+    row     = rep(row_key, times = length(ord_samples)),
+    sample  = rep(ord_samples, each = nrow(pat_genes)),
+    z       = as.vector(z[pat_genes$gene_id, ord_samples, drop = FALSE]),
+    pattern = rep(pat_genes$pattern, times = length(ord_samples))
   )
-  hm$gene      <- factor(hm$gene, levels = rev(ord_genes))
-  hm$sample    <- factor(gsub("_", " ", hm$sample), levels = gsub("_", " ", ord_samples))
-  hm$signature <- factor(pretty_signature(hm$signature), levels = pretty_signature(sig_levels))
+  hm$row     <- factor(hm$row, levels = rev(row_key))
+  hm$sample  <- factor(gsub("_", " ", hm$sample), levels = gsub("_", " ", ord_samples))
+  hm$pattern <- factor(pretty_signature(hm$pattern), levels = pretty_signature(pattern_levels))
   hm$z <- pmax(pmin(hm$z, 2), -2)
 
-  p <- ggplot(hm, aes(sample, gene, fill = z)) +
+  p <- ggplot(hm, aes(sample, row, fill = z)) +
     geom_tile() +
-    facet_grid(signature ~ ., scales = "free_y", space = "free_y") +
+    facet_grid(pattern ~ ., scales = "free_y", space = "free_y") +
     scale_fill_gradient2(low = "steelblue", mid = "white", high = "firebrick", name = "z-score") +
-    labs(title = paste0("Genes changing among groups, by signature (", tissue, ")"),
+    labs(title = paste0("Genes changing among groups, by pattern (", tissue, ")"),
          x = NULL, y = NULL) +
     theme_minimal() +
     theme(axis.text.y = element_blank(), axis.ticks.y = element_blank(),
@@ -227,33 +231,34 @@ signature_heatmap_drawer <- function(z, sig_genes, sig_levels, sample_group, gro
           panel.grid = element_blank())
 
   ggsave(file.path(chart_dir, "heatmap_signatures.png"), p,
-         width = 10, height = max(6, 1.2 * length(sig_levels) + 2), bg = "white")
+         width = 10, height = max(6, 1.2 * length(pattern_levels) + 2), bg = "white")
 }
 
 
 # ============================================
-# Andamento medio di ogni firma (z-score medio per gruppo)
+# Mean profile of each pattern (mean z-score per group)
 # ============================================
-signature_profiles_drawer <- function(z, sig_genes, sig_levels, sample_group, groups,
-                                      group_colors, tissue, chart_dir) {
-  sig_genes <- sig_genes[sig_genes$gene_id %in% rownames(z), ]
-  if (nrow(sig_genes) == 0) return(invisible(NULL))
-  z <- z[sig_genes$gene_id, , drop = FALSE]
+pattern_profiles_drawer <- function(z, pat_genes, pattern_levels, sample_group, groups,
+                                    group_colors, tissue, chart_dir) {
+  pat_genes <- pat_genes[pat_genes$gene_id %in% rownames(z), ]
+  if (nrow(pat_genes) == 0) return(invisible(NULL))
+  # One row per (gene, pattern): a gene in two patterns is drawn in both panels
+  z <- z[pat_genes$gene_id, , drop = FALSE]
 
   zm <- sapply(groups, function(g) rowMeans(z[, names(sample_group)[sample_group == g], drop = FALSE]))
-  zm <- matrix(zm, ncol = length(groups), dimnames = list(rownames(z), groups))
+  zm <- matrix(zm, ncol = length(groups), dimnames = list(NULL, groups))
 
   traj <- data.frame(
-    gene      = rep(rownames(zm), times = length(groups)),
-    group     = factor(rep(groups, each = nrow(zm)), levels = groups),
-    z         = as.vector(zm),
-    signature = factor(rep(pretty_signature(sig_genes$signature), times = length(groups)),
-                       levels = pretty_signature(sig_levels))
+    gene    = rep(paste(pat_genes$pattern, pat_genes$gene_id, sep = "::"), times = length(groups)),
+    group   = factor(rep(groups, each = nrow(zm)), levels = groups),
+    z       = as.vector(zm),
+    pattern = factor(rep(pretty_signature(pat_genes$pattern), times = length(groups)),
+                     levels = pretty_signature(pattern_levels))
   )
-  n_lab <- data.frame(signature = factor(pretty_signature(sig_levels),
-                                         levels = pretty_signature(sig_levels)),
-                      label = paste0("n = ", as.vector(table(factor(sig_genes$signature,
-                                                                    levels = sig_levels)))))
+  n_lab <- data.frame(pattern = factor(pretty_signature(pattern_levels),
+                                       levels = pretty_signature(pattern_levels)),
+                      label = paste0("n = ", as.vector(table(factor(pat_genes$pattern,
+                                                                    levels = pattern_levels)))))
 
   p <- ggplot(traj, aes(group, z, group = gene)) +
     geom_line(alpha = 0.08, color = "grey40") +
@@ -261,7 +266,7 @@ signature_profiles_drawer <- function(z, sig_genes, sig_levels, sample_group, gr
     stat_summary(aes(group = 1, color = group), fun = mean, geom = "point", size = 3) +
     geom_text(data = n_lab, aes(x = (length(groups) + 1) / 2, y = 2.3, label = label),
               inherit.aes = FALSE, size = 3) +
-    facet_wrap(~ signature, ncol = 4) +
+    facet_wrap(~ pattern, ncol = 4) +
     scale_color_manual(values = group_colors, guide = "none") +
     scale_x_discrete(labels = gsub("_", " ", groups)) +
     coord_cartesian(ylim = c(-2.5, 2.5)) +
@@ -271,57 +276,56 @@ signature_profiles_drawer <- function(z, sig_genes, sig_levels, sample_group, gr
     theme(strip.text = element_text(size = 7),
           axis.text.x = element_text(angle = 20, hjust = 1))
 
-  n_rows <- ceiling(length(sig_levels) / 4)
+  n_rows <- ceiling(length(pattern_levels) / 4)
   ggsave(file.path(chart_dir, "signature_profiles.png"), p,
          width = 14, height = 1 + 3.5 * n_rows)
 }
 
 
 # ============================================
-# Boxplot dei geni piu' significativi (LRT) per ogni firma
+# Boxplots of the most significant (LRT) genes of each pattern
 # ============================================
-top_genes_boxplot_drawer <- function(norm, sig_genes, sig_levels, sample_group, groups,
-                                     group_colors, tissue, chart_dir, n_per_signature = 4) {
-  # tab e' gia' ordinata per LRT_padj: head() prende i piu' significativi
-  top <- do.call(rbind, lapply(sig_levels, function(s)
-    head(sig_genes[sig_genes$signature == s, ], n_per_signature)))
+top_genes_boxplot_drawer <- function(norm, pat_genes, pattern_levels, sample_group, groups,
+                                     group_colors, tissue, chart_dir, n_per_pattern = 4) {
+  # pat_genes keeps the LRT_padj order within each pattern: head() takes the most significant
+  top <- do.call(rbind, lapply(pattern_levels, function(l)
+    head(pat_genes[pat_genes$pattern == l, ], n_per_pattern)))
   if (is.null(top) || nrow(top) == 0) return(invisible(NULL))
 
   samples <- names(sample_group)
   nc <- as.matrix(norm[top$gene_id, samples, drop = FALSE])
   bx <- data.frame(
-    gene      = rep(top$gene_name, times = ncol(nc)),
-    signature = rep(top$signature, times = ncol(nc)),
-    sample    = rep(colnames(nc), each = nrow(nc)),
-    count     = as.vector(nc)
+    gene    = rep(top$gene_name, times = ncol(nc)),
+    pattern = rep(top$pattern, times = ncol(nc)),
+    sample  = rep(colnames(nc), each = nrow(nc)),
+    count   = as.vector(nc)
   )
   bx$group <- factor(sample_group[bx$sample], levels = groups)
-  panels <- paste0(top$gene_name, "\n", pretty_signature(top$signature))
-  bx$panel <- factor(paste0(bx$gene, "\n", pretty_signature(bx$signature)), levels = unique(panels))
+  panels <- paste0(top$gene_name, "\n", pretty_signature(top$pattern))
+  bx$panel <- factor(paste0(bx$gene, "\n", pretty_signature(bx$pattern)), levels = unique(panels))
 
   p <- ggplot(bx, aes(group, count, color = group)) +
     geom_boxplot(outlier.shape = NA, color = "grey60") +
     geom_point(size = 2.5) +
-    facet_wrap(~ panel, scales = "free_y", ncol = n_per_signature) +
+    facet_wrap(~ panel, scales = "free_y", ncol = n_per_pattern) +
     scale_color_manual(values = group_colors, guide = "none") +
     scale_x_discrete(labels = gsub("_", " ", groups)) +
-    labs(title = paste0("Top genes per signature (", tissue, ")"),
+    labs(title = paste0("Top genes per pattern (", tissue, ")"),
          x = NULL, y = "Normalized counts") +
     theme_bw() +
     theme(strip.text = element_text(size = 7),
           axis.text.x = element_text(angle = 20, hjust = 1))
 
-  n_rows <- ceiling(length(unique(panels)) / n_per_signature)
+  n_rows <- ceiling(length(unique(panels)) / n_per_pattern)
   ggsave(file.path(chart_dir, "top_genes_boxplots.png"), p,
-         width = 3 * n_per_signature, height = 1 + 3 * n_rows)
+         width = 3 * n_per_pattern, height = 1 + 3 * n_rows)
 }
 
 
 # ============================================
 # Drawer: legge i risultati di un tessuto e disegna tutti i grafici
 # ============================================
-deseq2_charts_drawer <- function(input_file, out_dir, groups, tissue, padj_cut,
-                                 max_signatures = 8, min_genes = 5) {
+deseq2_charts_drawer <- function(input_file, pattern_sets_file, out_dir, groups, tissue, padj_cut) {
 
   chart_dir <- file.path(out_dir, paste0("charts_", tissue))
   dir.create(chart_dir, showWarnings = FALSE, recursive = TRUE)
@@ -357,26 +361,29 @@ deseq2_charts_drawer <- function(input_file, out_dir, groups, tissue, padj_cut,
   samples <- setdiff(names(norm), "gene_name")
   sample_group <- sample_groups(samples, groups, tissue)
 
-  lrt_sig <- tab[!is.na(tab$LRT_padj) & tab$LRT_padj < padj_cut, ]
-  sig_levels <- top_signatures(lrt_sig, max_signatures, min_genes)
-  if (length(sig_levels) == 0) {
-    message("Nessuna firma con almeno ", min_genes, " geni (", tissue, ")")
+  # Patterns chosen once in deseq2_analysis_v2.R (config sets or automatic):
+  # only the selected ones (n_genes >= min_genes), in the pattern_sets.csv order
+  pattern_sets <- read.csv(pattern_sets_file, check.names = FALSE)
+  pattern_levels <- pattern_sets$label[pattern_sets$selected]
+  if (length(pattern_levels) == 0) {
+    message("No pattern with enough genes (", tissue, "): skipping heatmap, profiles and boxplots")
     return(invisible(NULL))
   }
-  sig_genes <- lrt_sig[lrt_sig$signature %in% sig_levels, ]
-  z <- gene_zscores(norm, sig_genes$gene_id, samples)
+  lrt_sig <- tab[!is.na(tab$LRT_padj) & tab$LRT_padj < padj_cut, ]
+  pat_genes <- pattern_genes_long(lrt_sig, pattern_levels)
+  z <- gene_zscores(norm, unique(pat_genes$gene_id), samples)
 
-  signature_heatmap_drawer(z = z, sig_genes = sig_genes, sig_levels = sig_levels,
-                           sample_group = sample_group, groups = groups,
-                           order_lfc = paste0("log2FC_", contrast_names[1]),
-                           tissue = tissue, chart_dir = chart_dir)
+  pattern_heatmap_drawer(z = z, pat_genes = pat_genes, pattern_levels = pattern_levels,
+                         sample_group = sample_group, groups = groups,
+                         order_lfc = paste0("log2FC_", contrast_names[1]),
+                         tissue = tissue, chart_dir = chart_dir)
 
-  signature_profiles_drawer(z = z, sig_genes = sig_genes, sig_levels = sig_levels,
-                            sample_group = sample_group, groups = groups,
-                            group_colors = group_colors, tissue = tissue,
-                            chart_dir = chart_dir)
+  pattern_profiles_drawer(z = z, pat_genes = pat_genes, pattern_levels = pattern_levels,
+                          sample_group = sample_group, groups = groups,
+                          group_colors = group_colors, tissue = tissue,
+                          chart_dir = chart_dir)
 
-  top_genes_boxplot_drawer(norm = norm, sig_genes = sig_genes, sig_levels = sig_levels,
+  top_genes_boxplot_drawer(norm = norm, pat_genes = pat_genes, pattern_levels = pattern_levels,
                            sample_group = sample_group, groups = groups,
                            group_colors = group_colors, tissue = tissue,
                            chart_dir = chart_dir)
@@ -385,6 +392,7 @@ deseq2_charts_drawer <- function(input_file, out_dir, groups, tissue, padj_cut,
 }
 
 deseq2_charts_drawer(input_file = snakemake@input[["input_file"]],
+                     pattern_sets_file = snakemake@input[["pattern_sets"]],
                      out_dir    = snakemake@params[["output_dir"]],
                      groups     = snakemake@params[["groups"]],
                      tissue     = snakemake@wildcards[["tissue"]],

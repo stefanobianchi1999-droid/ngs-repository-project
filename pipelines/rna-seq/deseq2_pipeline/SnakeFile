@@ -62,11 +62,12 @@ rule deseq2_analysis:
 rule deseq2_charts:
     input:
         input_file = "results/rna-seq/{run}/" + OUT + "/three_groups_{tissue}/three_groups_results.csv",
-        
-        norm_counts = "results/rna-seq/{run}/" + OUT + "/three_groups_{tissue}/normalized_counts.csv"
+        norm_counts = "results/rna-seq/{run}/" + OUT + "/three_groups_{tissue}/normalized_counts.csv",
+        # Patterns drawn in heatmap, profiles and boxplots (selected = TRUE)
+        pattern_sets = "results/rna-seq/{run}/" + OUT + "/three_groups_{tissue}/pattern_sets.csv"
     output:
-        # Heatmap, profili e boxplot non sono dichiarati: vengono saltati
-        # se nessuna firma ha abbastanza geni
+        # Heatmap, profiles and boxplots are not declared: they are skipped
+        # when no pattern has enough genes
         counts = "results/rna-seq/{run}/" + OUT + "/charts_{tissue}/deg_counts.csv",
         barplot = "results/rna-seq/{run}/" + OUT + "/charts_{tissue}/deg_barplot.png"
     params:
